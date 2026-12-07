@@ -39,6 +39,8 @@ from .const import (
     PROGRAM_NAMES,
     PROGRAM_RE_PEAK,
     PROGRAM_STORAGE,
+    PROGRAM_BALANCE_CHARGE,
+    BALANCE_DISCHARGE_CAP_MA,
     SETTING_CAPACITY,
     SETTING_MAX_INPUT_POWER,
     SETTING_MIN_INPUT_VOLTAGE,
@@ -137,6 +139,12 @@ def build_start_charge(mask: int, config: ProgramConfig) -> bytes:
     args[3] = PROGRAM_CODES[chemistry][config.program]
     args[4] = (used(CHARGE_CURRENT) // 100) & 0xFF
     args[5] = (used(DISCHARGE_CURRENT) // 100) & 0xFF
+    if config.program == PROGRAM_BALANCE_CHARGE and not args[5]:
+        # A D200neo refuses a balance charge whose discharge current is zero
+        # (it acknowledges with result 0 and stays idle), though it takes a
+        # plain charge that way. Its own panel sends the charge current here;
+        # do the same, capped at the discharge maximum. A Q200neo ignores it.
+        args[5] = (min(config.charge_current, BALANCE_DISCHARGE_CAP_MA) // 100) & 0xFF
     args[6:8] = used(DISCHARGE_VOLTAGE).to_bytes(2, "big")
     args[8:10] = charge_mv.to_bytes(2, "big")
     if chemistry == CHEM_NICKEL:

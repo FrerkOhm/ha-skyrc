@@ -155,6 +155,9 @@ BATTERY_CHEMISTRY: Final[dict[int, str]] = {
 
 # Programs that need special handling when a START_CHARGE frame is built.
 PROGRAM_STORAGE: Final = "storage"
+PROGRAM_BALANCE_CHARGE: Final = "balance_charge"
+# Discharge current sent with a balance charge (see build_start_charge).
+BALANCE_DISCHARGE_CAP_MA: Final = 2000
 PROGRAM_RE_PEAK: Final = "re_peak"
 PROGRAM_CYCLE: Final = "cycle"
 
