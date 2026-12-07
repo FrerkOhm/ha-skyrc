@@ -10,7 +10,7 @@ import voluptuous as vol
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -72,10 +72,19 @@ async def async_setup_entry(
         )
     )
 
-    entity_platform.async_get_current_platform().async_register_entity_service(
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
         SERVICE_START_PROGRAM,
         cv.make_entity_service_schema(START_PROGRAM_SCHEMA),
         "async_handle_start_program",
+    )
+    platform.async_register_entity_service(
+        "debug_start_raw",
+        cv.make_entity_service_schema(
+            {vol.Required("args"): vol.All(cv.string, vol.Match(r"^[0-9a-fA-F ]+$"))}
+        ),
+        "async_handle_debug_start_raw",
+        supports_response=SupportsResponse.ONLY,
     )
 
 
@@ -89,6 +98,17 @@ class SkyRcChannelButton(SkyRcEntity, ButtonEntity):
         self._channel = channel
         self._attr_translation_placeholders = {"channel": channel}
         self._attr_unique_id = f"{coordinator.address}_{channel}_{self._key}"
+
+    async def async_handle_debug_start_raw(self, args: str) -> dict[str, Any]:
+        """Debugging aid: start the channel with hand-built frame arguments."""
+        if not isinstance(self, SkyRcStartButton):
+            raise ServiceValidationError(
+                f"{self.entity_id} is not a start button; target the channel's "
+                "start button instead"
+            )
+        return await self.coordinator.async_start_raw(
+            self._channel, bytes.fromhex(args.replace(" ", ""))
+        )
 
     async def async_handle_start_program(self, **overrides: Any) -> None:
         """Handle the start_program service on the wrong kind of button."""

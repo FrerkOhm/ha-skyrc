@@ -45,6 +45,7 @@ from .protocol import (
     FrameReader,
     build_basic_info_query,
     build_channel_query,
+    build_command,
     build_set_capacity_limit,
     build_set_max_input_power,
     build_set_min_input_voltage,
@@ -566,6 +567,46 @@ class SkyRcClient:
             self._direction.seed(channel, expected_direction(config, status.voltage_mv))
             await self._apply_basic_info(client, status)
             return status
+
+    async def async_start_raw(
+        self, ble_device: BLEDevice, channel: str, args: bytes
+    ) -> tuple[str, ChannelStatus | None]:
+        """Debugging aid: send a hand-built START_CHARGE and report the outcome.
+
+        ``args`` are the fifteen argument bytes after the channel mask (see
+        PROTOCOL.md). Nothing is validated; this exists to find out which
+        frame a charger model accepts. Returns the acknowledgement (hex) and
+        the channel status read back afterwards.
+        """
+        mask = CHANNEL_MASKS[channel]
+        if len(args) != 15:
+            raise SkyRcError("args must be exactly 15 bytes (30 hex digits)")
+        async with self._session(ble_device) as client:
+            self._raise_if_busy(await self._read_channel(client, mask), channel)
+            try:
+                frame = await self._query(
+                    client,
+                    CMD_START_CHARGE,
+                    build_command(CMD_START_CHARGE, bytes([mask]) + args),
+                )
+                ack = frame.data.hex()
+            except asyncio.TimeoutError as err:
+                ack = f"none ({err})" if str(err) else "none"
+            status = None
+            for _ in range(START_CONFIRM_ATTEMPTS):
+                await asyncio.sleep(START_CONFIRM_DELAY)
+                status = await self._read_channel(client, mask)
+                if status is not None and status.state != STATE_IDLE:
+                    break
+            _LOGGER.warning(
+                "%s: raw start on channel %s with args %s: ack %s, state %s",
+                self._address,
+                channel,
+                args.hex(),
+                ack,
+                status.state_name if status else "unknown",
+            )
+            return ack, status
 
     async def async_stop(
         self, ble_device: BLEDevice, channel: str

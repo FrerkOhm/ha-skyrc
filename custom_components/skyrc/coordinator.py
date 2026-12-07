@@ -178,6 +178,21 @@ class SkyRcCoordinator(DataUpdateCoordinator[dict[str, ChannelStatus]]):
             self.config_entry.async_start_reauth(self.hass)
         return data
 
+    async def async_start_raw(self, channel: str, args: bytes) -> dict[str, Any]:
+        """Debugging aid: send a hand-built start frame (see the API)."""
+        try:
+            ack, status = await self._client.async_start_raw(
+                self._ble_device(), channel, args
+            )
+        except SkyRcError as err:
+            raise HomeAssistantError(str(err)) from err
+        await self.async_request_refresh()
+        return {
+            "ack": ack,
+            "state": status.state_name if status else None,
+            "raw_status": status.raw if status else None,
+        }
+
     async def async_start_program(
         self, channel: str, config: ProgramConfig
     ) -> ChannelStatus | None:

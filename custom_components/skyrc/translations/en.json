@@ -263,6 +263,16 @@
           "description": "The preset to delete."
         }
       }
+    },
+    "debug_start_raw": {
+      "name": "Debug: start with raw arguments",
+      "description": "Debugging aid for new charger models: sends a START_CHARGE frame with the given 15 argument bytes (hex, after the channel mask) to the targeted channel's start button, unvalidated, and returns the acknowledgement and the channel state afterwards. Only use it with a battery you are watching.",
+      "fields": {
+        "args": {
+          "name": "Arguments",
+          "description": "15 bytes as hex: battery type, cells, program, charge current/100 mA, discharge current/100 mA, discharge voltage (2 bytes), charge voltage (2 bytes), then 6 more bytes."
+        }
+      }
     }
   },
   "selector": {

@@ -123,3 +123,14 @@ delete_preset:
       example: "3S 1000 mAh storage"
       selector:
         text:
+debug_start_raw:
+  target:
+    entity:
+      integration: skyrc
+      domain: button
+  fields:
+    args:
+      required: true
+      example: "00 02 00 0a 00 00 00 10 68 00 00 00 00 00 00"
+      selector:
+        text:
