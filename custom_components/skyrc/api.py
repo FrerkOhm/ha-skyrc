@@ -78,6 +78,10 @@ STOP_CONFIRM_DELAY = 1.0
 # its reading on every cycle.
 NOTIFY_SETTLE = 0.5
 
+# How long to wait on the throwaway first frame of a connection. A D200neo
+# refuses it within ~0.1 s; a Q200neo may not answer it at all.
+PRIME_TIMEOUT = 1.0
+
 # Let a settings write land before the next frame.
 SETTING_APPLY_DELAY = 0.4
 
@@ -162,7 +166,13 @@ class SkyRcClient:
                     )
                 )
 
-    async def _query(self, client: BleakClient, command: int, frame: bytes) -> Frame:
+    async def _query(
+        self,
+        client: BleakClient,
+        command: int,
+        frame: bytes,
+        timeout: float = RESPONSE_TIMEOUT,
+    ) -> Frame:
         """Send ``frame`` and await the reply frame echoing ``command``."""
         loop = asyncio.get_running_loop()
         self._reader.reset()
@@ -174,10 +184,30 @@ class SkyRcClient:
             # asking for a write response makes CoreBluetooth reject the write
             # outright ("Write Not Permitted").
             await client.write_gatt_char(CHAR_UUID, frame, response=False)
-            return await asyncio.wait_for(self._pending, RESPONSE_TIMEOUT)
+            return await asyncio.wait_for(self._pending, timeout)
         finally:
             self._pending = None
             self._pending_cmd = None
+
+    async def _prime(self, client: BleakClient) -> None:
+        """Spend the frame the charger refuses at the start of a connection.
+
+        A D200neo answers the first frame of every connection with a 0x06
+        refusal, whatever it is, and does not act on it. That cost channel A
+        its reading on every poll and made every stop button fail, since a
+        stop is the first frame of its connection. A harmless status query
+        takes that slot instead. A charger that answers it (a Q200neo) just
+        replies; either way the result is discarded.
+        """
+        try:
+            await self._query(
+                client,
+                CMD_QUERY_CHANNEL_STATUS,
+                build_channel_query(CHANNEL_MASKS[self._channels[0]]),
+                timeout=PRIME_TIMEOUT,
+            )
+        except asyncio.TimeoutError:
+            pass
 
     @asynccontextmanager
     async def _session(self, ble_device: BLEDevice) -> AsyncIterator[BleakClient]:
@@ -196,6 +226,7 @@ class SkyRcClient:
             try:
                 await client.start_notify(CHAR_UUID, self._notification_handler)
                 await asyncio.sleep(NOTIFY_SETTLE)
+                await self._prime(client)
                 yield client
             except BleakError as err:
                 raise SkyRcError(f"BLE error while talking to charger: {err}") from err
