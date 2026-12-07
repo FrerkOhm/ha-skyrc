@@ -52,6 +52,7 @@ DEFAULT_PASSWORD: Final = "0000"
 # Config entry options.
 CONF_PASSCODE: Final = "passcode"
 CONF_POLL_PROGRAM: Final = "poll_program"
+CONF_CHANNEL_COUNT: Final = "channel_count"
 
 # Services.
 SERVICE_START_PROGRAM: Final = "start_program"
@@ -70,6 +71,28 @@ MAX_PRESETS: Final = 20
 CHANNELS: Final = ("A", "B", "C", "D")
 CHANNEL_MASKS: Final = {"A": 0x01, "B": 0x02, "C": 0x04, "D": 0x08}
 MASK_TO_CHANNEL: Final = {v: k for k, v in CHANNEL_MASKS.items()}
+
+# How many channels the charger has: the Q200neo has four (A–D), the D200neo
+# two (A, B). Polling a channel the charger does not have returns junk.
+CHANNEL_COUNTS: Final = (2, 4)
+DEFAULT_CHANNEL_COUNT: Final = 4
+
+
+def channels_for(count: int) -> tuple[str, ...]:
+    """The channel letters of a charger with ``count`` channels."""
+    return CHANNELS[: max(1, min(count, len(CHANNELS)))]
+
+
+def reply_matches(reply_id: int, mask: int) -> bool:
+    """Whether a reply's channel byte belongs to the channel ``mask`` asked.
+
+    A Q200neo echoes the channel bit mask (A=0x01, B=0x02, C=0x04, D=0x08). A
+    D200neo answers status and basic-info queries with the 1-based channel
+    number instead (A=1, B=2, C=3, D=4), and acknowledges START_CHARGE with the
+    0-based one (A=0). Accept all three.
+    """
+    index = mask.bit_length() - 1
+    return reply_id in (mask, index + 1, index)
 
 # Working-state byte (d[1] of the channel status payload).
 STATE_WORKING: Final = 0x01

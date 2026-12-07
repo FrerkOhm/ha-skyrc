@@ -34,11 +34,13 @@
         "title": "Charger options",
         "data": {
           "passcode": "Passcode",
-          "poll_program": "Read the program of a running channel"
+          "poll_program": "Read the program of a running channel",
+          "channel_count": "Number of channels"
         },
         "data_description": {
-          "passcode": "The four-digit passcode set in the SkyCharger app. Leave it at 0000 if you have not set one. If the charger shows PASSCODE on its display while Home Assistant polls it, those are the digits it wants \u2014 read them off the screen and enter them here.",
-          "poll_program": "Reads each running channel's battery type and program, which is what tells charging apart from discharging. It is the only query that carries the passcode, so turning it off stops the charger prompting for one \u2014 at the cost of the direction for runs Home Assistant did not start itself."
+          "passcode": "The four-digit passcode set in the SkyCharger app. Leave it at 0000 if you have not set one. If the charger shows PASSCODE on its display while Home Assistant polls it, those are the digits it wants — read them off the screen and enter them here.",
+          "poll_program": "Reads each running channel's battery type and program, which is what tells charging apart from discharging. It is the only query that carries the passcode, so turning it off stops the charger prompting for one — at the cost of the direction for runs Home Assistant did not start itself.",
+          "channel_count": "How many outputs the charger has: 4 for a Q200neo, 2 for a D200neo. Entities of channels the charger does not have are removed."
         }
       }
     },
@@ -244,7 +246,7 @@
     },
     "save_preset": {
       "name": "Save preset",
-      "description": "Saves what a channel has staged \u2014 battery type, program, cell count, currents and voltages \u2014 as a preset that any channel can be set to later. Saving over an existing name replaces it.",
+      "description": "Saves what a channel has staged — battery type, program, cell count, currents and voltages — as a preset that any channel can be set to later. Saving over an existing name replaces it.",
       "fields": {
         "name": {
           "name": "Name",
@@ -289,6 +291,12 @@
       "options": {
         "charge_discharge": "Charge, then discharge",
         "discharge_charge": "Discharge, then charge"
+      }
+    },
+    "channel_count": {
+      "options": {
+        "2": "2 (D200neo)",
+        "4": "4 (Q200neo)"
       }
     }
   }

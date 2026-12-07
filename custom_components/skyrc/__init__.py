@@ -7,7 +7,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import CHANNELS, DOMAIN, STORAGE_VERSION
+from .const import (
+    CHANNELS,
+    CONF_CHANNEL_COUNT,
+    DEFAULT_CHANNEL_COUNT,
+    DOMAIN,
+    STORAGE_VERSION,
+    channels_for,
+)
 from .coordinator import SkyRcConfigEntry, SkyRcCoordinator
 
 PLATFORMS: list[Platform] = [
@@ -65,7 +72,9 @@ def _async_remove_stale_entities(hass: HomeAssistant, entry: SkyRcConfigEntry) -
       status sensor reports charging/discharging directly now;
     * the charger-wide preset name field of 0.4.0b1, now one field per channel;
     * the 'save preset as' fields of 0.4.0b3, which saved on enter — the save
-      button they replaced is back, so the name field is a field again.
+      button they replaced is back, so the name field is a field again;
+    * the entities of channels the charger does not have, left over from
+      before the channel count was set (C and D on a two-channel D200neo).
 
     Matched by exact unique_id, not by suffix: the per-channel preset name
     fields end in '_preset_name' too, and a suffix match would sweep away the
@@ -75,6 +84,12 @@ def _async_remove_stale_entities(hass: HomeAssistant, entry: SkyRcConfigEntry) -
     gone = {f"{address}_preset_name"} | {
         f"{address}_{channel}_save_preset_as" for channel in CHANNELS
     }
+    present = channels_for(
+        int(entry.options.get(CONF_CHANNEL_COUNT, DEFAULT_CHANNEL_COUNT))
+    )
+    missing = tuple(
+        f"{address}_{channel}_" for channel in CHANNELS if channel not in present
+    )
     registry = er.async_get(hass)
     stale = [
         entity.entity_id
@@ -84,6 +99,7 @@ def _async_remove_stale_entities(hass: HomeAssistant, entry: SkyRcConfigEntry) -
             and entity.unique_id.endswith("_charging")
         )
         or (entity.domain == Platform.TEXT and entity.unique_id in gone)
+        or (bool(missing) and entity.unique_id.startswith(missing))
     ]
     for entity_id in stale:
         registry.async_remove(entity_id)

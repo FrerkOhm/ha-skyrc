@@ -25,7 +25,6 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CHANNELS
 from .coordinator import SkyRcConfigEntry, SkyRcCoordinator
 from .entity import SkyRcEntity
 from .programs import (
@@ -113,7 +112,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     entities: list[NumberEntity] = [
         SkyRcStagedNumber(coordinator, channel, description)
-        for channel in CHANNELS
+        for channel in coordinator.channels
         for description in NUMBERS
     ]
     entities.extend(

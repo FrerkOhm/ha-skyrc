@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import CHANNELS, PRESET_NAME_MAX_LENGTH
+from .const import PRESET_NAME_MAX_LENGTH
 from .coordinator import SkyRcConfigEntry, SkyRcCoordinator
 from .entity import SkyRcEntity
 
@@ -31,7 +31,7 @@ async def async_setup_entry(
     """Set up the per-channel preset name fields."""
     coordinator = entry.runtime_data
     async_add_entities(
-        SkyRcPresetNameText(coordinator, channel) for channel in CHANNELS
+        SkyRcPresetNameText(coordinator, channel) for channel in coordinator.channels
     )
 
 

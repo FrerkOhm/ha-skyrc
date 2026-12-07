@@ -17,15 +17,17 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import SkyRcClient, SkyRcError
 from .const import (
-    CHANNELS,
+    CONF_CHANNEL_COUNT,
     CONF_PASSCODE,
     CONF_POLL_PROGRAM,
+    DEFAULT_CHANNEL_COUNT,
     DEFAULT_PASSWORD,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
     MAX_PRESETS,
     PRESET_NAME_MAX_LENGTH,
     STORAGE_VERSION,
+    channels_for,
 )
 from .programs import ProgramConfig, ProgramError, StagedPrograms, validate
 from .protocol import ChannelStatus, ChargerSettings
@@ -52,23 +54,28 @@ class SkyRcCoordinator(DataUpdateCoordinator[dict[str, ChannelStatus]]):
             update_interval=timedelta(seconds=DEFAULT_POLL_INTERVAL),
         )
         self.address = address
+        # The channels this charger has: A–D on a Q200neo, A and B on a D200neo.
+        self.channels = channels_for(
+            int(entry.options.get(CONF_CHANNEL_COUNT, DEFAULT_CHANNEL_COUNT))
+        )
         self._client = SkyRcClient(
             address,
             passcode=entry.options.get(CONF_PASSCODE, DEFAULT_PASSWORD),
             poll_program=entry.options.get(CONF_POLL_PROGRAM, True),
+            channels=self.channels,
         )
         # The program each channel will run when it is started from Home
         # Assistant, the values that went into it, and the saved presets. Held
         # here, not on the charger: the charger only reports a channel's
         # battery type, cell count and program once one has run, and forgets
         # them again when the channel goes idle.
-        self.programs = StagedPrograms(CHANNELS)
+        self.programs = StagedPrograms(self.channels)
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         # The name each channel's next saved preset will get. Typed into that
         # channel's preset name field, spent by its save button.
-        self.preset_names: dict[str, str] = dict.fromkeys(CHANNELS, "")
+        self.preset_names: dict[str, str] = dict.fromkeys(self.channels, "")
 
     @callback
     def async_set_preset_name(self, channel: str, name: str) -> None:

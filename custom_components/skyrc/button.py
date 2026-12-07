@@ -15,7 +15,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CHANNELS, SERVICE_START_PROGRAM
+from .const import SERVICE_START_PROGRAM
 from .coordinator import SkyRcConfigEntry, SkyRcCoordinator
 from .entity import SkyRcEntity
 from .programs import (
@@ -59,11 +59,11 @@ async def async_setup_entry(
     entry: SkyRcConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up start and stop buttons for all four channels."""
+    """Set up start and stop buttons for every channel."""
     coordinator = entry.runtime_data
     async_add_entities(
         button
-        for channel in CHANNELS
+        for channel in coordinator.channels
         for button in (
             SkyRcStartButton(coordinator, channel),
             SkyRcStopButton(coordinator, channel),

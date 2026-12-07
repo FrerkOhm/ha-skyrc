@@ -21,14 +21,20 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 
 from .const import (
+    CHANNEL_COUNTS,
+    CONF_CHANNEL_COUNT,
     CONF_PASSCODE,
     CONF_POLL_PROGRAM,
+    DEFAULT_CHANNEL_COUNT,
     DEFAULT_PASSWORD,
     DOMAIN,
     NAME_PREFIX,
@@ -40,6 +46,13 @@ from .const import (
 # among them — make the flow fail to load with a 500 instead of rendering.
 PASSCODE_PATTERN = re.compile(r"^\d{4}$")
 PASSCODE_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT))
+CHANNEL_COUNT_SELECTOR = SelectSelector(
+    SelectSelectorConfig(
+        options=[str(count) for count in CHANNEL_COUNTS],
+        mode=SelectSelectorMode.LIST,
+        translation_key=CONF_CHANNEL_COUNT,
+    )
+)
 
 
 def _is_charger(info: BluetoothServiceInfoBleak) -> bool:
@@ -159,7 +172,7 @@ class SkyRcConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class SkyRcOptionsFlow(OptionsFlow):
-    """Passcode and program-polling options."""
+    """Passcode, program-polling and channel-count options."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -183,6 +196,12 @@ class SkyRcOptionsFlow(OptionsFlow):
                         CONF_POLL_PROGRAM,
                         default=options.get(CONF_POLL_PROGRAM, True),
                     ): bool,
+                    vol.Required(
+                        CONF_CHANNEL_COUNT,
+                        default=str(
+                            options.get(CONF_CHANNEL_COUNT, DEFAULT_CHANNEL_COUNT)
+                        ),
+                    ): CHANNEL_COUNT_SELECTOR,
                 }
             ),
             errors=errors,

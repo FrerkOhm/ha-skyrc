@@ -515,3 +515,21 @@ def test_expected_direction_of_a_storage_run():
 def test_expected_direction_only_applies_to_storage():
     config = ProgramConfig(battery_type="nimh", program="cycle", cell_count=4)
     assert expected_direction(config, 4_800) is None
+
+
+def test_reply_matches_q200neo_masks_and_d200neo_numbers():
+    const = sys.modules["_skyrc.const"]
+    # Q200neo echoes the bit mask.
+    assert const.reply_matches(0x04, 0x04)
+    # D200neo answers status with the 1-based number, start acks with 0-based.
+    assert const.reply_matches(0x01, 0x01)
+    assert const.reply_matches(0x03, 0x04)
+    assert const.reply_matches(0x00, 0x01)
+    # A reply for another channel is not taken.
+    assert not const.reply_matches(0x08, 0x02)
+
+
+def test_channels_for_count():
+    const = sys.modules["_skyrc.const"]
+    assert const.channels_for(2) == ("A", "B")
+    assert const.channels_for(4) == ("A", "B", "C", "D")

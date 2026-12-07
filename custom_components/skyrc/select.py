@@ -12,7 +12,6 @@ from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
-    CHANNELS,
     PRESET_NAME_MAX_LENGTH,
     SERVICE_DELETE_PRESET,
     SERVICE_SAVE_PRESET,
@@ -48,7 +47,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     entities: list[SelectEntity] = [
         select
-        for channel in CHANNELS
+        for channel in coordinator.channels
         for select in (
             SkyRcBatteryTypeSelect(coordinator, channel),
             SkyRcProgramSelect(coordinator, channel),

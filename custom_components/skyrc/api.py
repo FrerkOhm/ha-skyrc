@@ -19,6 +19,7 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 
 from .const import (
     CHANNEL_MASKS,
+    CHANNELS,
     CHAR_UUID,
     CMD_QUERY_BASIC_INFO,
     CMD_QUERY_CHANNEL_STATUS,
@@ -27,10 +28,12 @@ from .const import (
     CMD_START_CHARGE,
     CMD_STOP_CHARGE,
     DEFAULT_PASSWORD,
+    MASK_TO_CHANNEL,
     STATE_DC_SUPPLY,
     STATE_IDLE,
     STATE_READY,
     STATE_WORKING,
+    reply_matches,
 )
 from .programs import ProgramConfig
 from .protocol import (
@@ -83,8 +86,23 @@ SETTING_APPLY_DELAY = 0.4
 MAX_BASIC_INFO_FAILURES = 3
 
 
+# A D200neo answers some frames with a two-byte 0x06 frame (``00 01``) instead
+# of the reply the command asks for — seen for the status query of channel A,
+# and once per connection. Treat it as a refusal rather than waiting out the
+# response timeout.
+CMD_REFUSED = 0x06
+
+
 class SkyRcError(Exception):
     """Raised when the charger cannot be queried."""
+
+
+class ChargerRefused(asyncio.TimeoutError):
+    """The charger answered a frame with a refusal instead of a reply.
+
+    A TimeoutError on purpose: every caller already treats "no reply" as a
+    soft failure, and this is the same outcome without the wait.
+    """
 
 
 class SkyRcClient:
@@ -95,8 +113,12 @@ class SkyRcClient:
         address: str,
         passcode: str = DEFAULT_PASSWORD,
         poll_program: bool = True,
+        channels: tuple[str, ...] = CHANNELS,
     ) -> None:
         self._address = address
+        # Only the channels the charger actually has: a D200neo answers
+        # queries for C and D with junk.
+        self._channels = channels
         self._passcode = passcode
         self._poll_program = poll_program
         self._lock = asyncio.Lock()
@@ -128,12 +150,17 @@ class SkyRcClient:
             _LOGGER.debug(
                 "%s: frame cmd=0x%02X data=%s", self._address, frame.command, frame.data.hex()
             )
-            if (
-                self._pending is not None
-                and not self._pending.done()
-                and frame.command == self._pending_cmd
-            ):
+            if self._pending is None or self._pending.done():
+                continue
+            if frame.command == self._pending_cmd:
                 self._pending.set_result(frame)
+            elif frame.command == CMD_REFUSED:
+                self._pending.set_exception(
+                    ChargerRefused(
+                        f"charger refused command 0x{self._pending_cmd:02X} "
+                        f"({frame.data.hex()})"
+                    )
+                )
 
     async def _query(self, client: BleakClient, command: int, frame: bytes) -> Frame:
         """Send ``frame`` and await the reply frame echoing ``command``."""
@@ -141,6 +168,7 @@ class SkyRcClient:
         self._reader.reset()
         self._pending_cmd = command
         self._pending = loop.create_future()
+        _LOGGER.debug("%s: write -> %s", self._address, frame.hex())
         try:
             # The ffe1 characteristic declares write-without-response only:
             # asking for a write response makes CoreBluetooth reject the write
@@ -212,7 +240,7 @@ class SkyRcClient:
 
         self._basic_info_failures = 0
         info = parse_basic_info(frame.data)
-        if info is None or info.mask != mask:
+        if info is None or not reply_matches(info.mask, mask):
             return None
         self.passcode_accepted = info.passcode_accepted
         if not info.passcode_accepted and not self._passcode_warned:
@@ -280,19 +308,48 @@ class SkyRcClient:
         status.direction = self._direction.update(status)
 
     async def _read_channel(
-        self, client: BleakClient, mask: int
+        self, client: BleakClient, mask: int, attempts: int = 2
     ) -> ChannelStatus | None:
-        """Read one channel's status; ``None`` if it did not answer."""
-        try:
-            frame = await self._query(
-                client, CMD_QUERY_CHANNEL_STATUS, build_channel_query(mask)
-            )
-        except asyncio.TimeoutError:
-            _LOGGER.debug(
-                "%s: no reply for channel mask 0x%02X", self._address, mask
-            )
-            return None
-        return parse_channel_status(frame.data)
+        """Read one channel's status; ``None`` if it did not answer.
+
+        Asked twice before giving up: a D200neo sometimes drops the first
+        frame of a connection even after the notify settle delay.
+
+        The reply is filed under the channel that was asked, not under the
+        channel byte in the reply: a D200neo answers with the channel number
+        (A=1, B=2, ...) where a Q200neo echoes the bit mask (A=1, B=2, C=4, ...),
+        so reading the byte as a mask files B's neighbour under the wrong letter.
+        """
+        for attempt in range(attempts):
+            try:
+                frame = await self._query(
+                    client, CMD_QUERY_CHANNEL_STATUS, build_channel_query(mask)
+                )
+            except asyncio.TimeoutError as err:
+                _LOGGER.debug(
+                    "%s: no reply for channel mask 0x%02X (attempt %d)%s",
+                    self._address,
+                    mask,
+                    attempt + 1,
+                    f": {err}" if str(err) else "",
+                )
+                continue
+            status = parse_channel_status(frame.data)
+            if status is None:
+                return None
+            if not reply_matches(status.mask, mask):
+                _LOGGER.debug(
+                    "%s: reply for channel mask 0x%02X carries channel byte "
+                    "0x%02X; ignoring it",
+                    self._address,
+                    mask,
+                    status.mask,
+                )
+                return None
+            status.mask = mask
+            status.channel = MASK_TO_CHANNEL[mask]
+            return status
+        return None
 
     async def _read_settings(self, client: BleakClient) -> ChargerSettings | None:
         """Read the charger's own settings; ``None`` if it did not answer."""
@@ -306,10 +363,11 @@ class SkyRcClient:
         return parse_system_info(frame.data)
 
     async def async_poll(self, ble_device: BLEDevice) -> dict[str, ChannelStatus]:
-        """Connect, read all four channels and the charger settings, disconnect."""
+        """Connect, read every channel and the charger settings, disconnect."""
         async with self._session(ble_device) as client:
             results: dict[str, ChannelStatus] = {}
-            for mask in CHANNEL_MASKS.values():
+            for channel in self._channels:
+                mask = CHANNEL_MASKS[channel]
                 status = await self._read_channel(client, mask)
                 if status is not None:
                     await self._apply_basic_info(client, status)
@@ -428,10 +486,15 @@ class SkyRcClient:
                 ) from err
 
             ack = parse_ack(frame.data)
-            if ack is not None and ack[0] != mask:
-                raise SkyRcError(
-                    f"Charger acknowledged channel mask 0x{ack[0]:02X} for a "
-                    f"start on channel {channel} (mask 0x{mask:02X})"
+            if ack is not None and not reply_matches(ack[0], mask):
+                # Not fatal: whether the program started is read back below.
+                _LOGGER.warning(
+                    "%s: charger acknowledged channel byte 0x%02X for a start "
+                    "on channel %s (mask 0x%02X)",
+                    self._address,
+                    ack[0],
+                    channel,
+                    mask,
                 )
             _LOGGER.debug(
                 "%s: started %s %s on channel %s",
@@ -479,26 +542,45 @@ class SkyRcClient:
         """Stop whatever ``channel`` is doing and report its status."""
         mask = CHANNEL_MASKS[channel]
         async with self._session(ble_device) as client:
+            acknowledged = True
             try:
                 frame = await self._query(
                     client, CMD_STOP_CHARGE, build_stop_charge(mask)
                 )
-            except asyncio.TimeoutError as err:
-                raise SkyRcError(
-                    f"Charger did not acknowledge the stop of channel {channel}"
-                ) from err
-
-            ack = parse_ack(frame.data)
-            if ack is not None and ack[0] != mask:
-                raise SkyRcError(
-                    f"Charger acknowledged channel mask 0x{ack[0]:02X} for a "
-                    f"stop on channel {channel} (mask 0x{mask:02X})"
+            except asyncio.TimeoutError:
+                # A D200neo stops without acknowledging; the status read back
+                # below says whether the stop took.
+                acknowledged = False
+                _LOGGER.debug(
+                    "%s: no acknowledgement for the stop of channel %s",
+                    self._address,
+                    channel,
                 )
-            self._commanded.pop(channel, None)
-            self._direction.reset(channel)
+            else:
+                ack = parse_ack(frame.data)
+                if ack is not None and not reply_matches(ack[0], mask):
+                    _LOGGER.warning(
+                        "%s: charger acknowledged channel byte 0x%02X for a "
+                        "stop on channel %s (mask 0x%02X)",
+                        self._address,
+                        ack[0],
+                        channel,
+                        mask,
+                    )
 
             await asyncio.sleep(STOP_CONFIRM_DELAY)
             status = await self._read_channel(client, mask)
+            if not acknowledged and (
+                status is None
+                or status.state in (STATE_WORKING, STATE_DC_SUPPLY)
+            ):
+                raise SkyRcError(
+                    f"Charger did not acknowledge the stop of channel {channel}, "
+                    "and the channel is still running (or did not answer); "
+                    "check the charger"
+                )
+            self._commanded.pop(channel, None)
+            self._direction.reset(channel)
             if status is not None:
                 await self._apply_basic_info(client, status)
             return status

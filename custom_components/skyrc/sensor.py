@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from .const import CHANNELS, STATE_OPTIONS
+from .const import STATE_OPTIONS
 from .coordinator import SkyRcConfigEntry, SkyRcCoordinator
 from .entity import SkyRcEntity
 from .protocol import ChannelStatus
@@ -112,11 +112,11 @@ async def async_setup_entry(
     entry: SkyRcConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up sensors for all four channels."""
+    """Set up sensors for every channel."""
     coordinator = entry.runtime_data
     entities: list[SensorEntity] = [
         SkyRcChannelSensor(coordinator, channel, description)
-        for channel in CHANNELS
+        for channel in coordinator.channels
         for description in SENSORS
     ]
     entities.append(SkyRcChargerSensor(coordinator, CHARGER_TEMP))
